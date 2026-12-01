@@ -1,7 +1,7 @@
 /* SyJ Pack — interacciones del sitio */
 (() => {
-  const WA_NUMBER = '5491164373892';
-  const waLink = (msg) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`;
+  const WA_NUMBER = '5491181293407';
+  const waLink = (msg) => `https://api.whatsapp.com/send/?phone=${WA_NUMBER}&text=${encodeURIComponent(msg)}`;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, c = document) => c.querySelector(s);
   const $$ = (s, c = document) => Array.from(c.querySelectorAll(s));

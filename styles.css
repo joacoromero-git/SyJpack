@@ -362,27 +362,48 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .tab-panel.is-active { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 .stage-hint { position: absolute; left: 50%; bottom: 1.1rem; transform: translateX(-50%); font-size: .8rem; color: rgba(255,255,255,.6); display: inline-flex; gap: .5rem; align-items: center; white-space: nowrap; pointer-events: none; }
 .stage-hint svg { width: 16px; height: 16px; }
+.showcase-points { list-style: none; padding: 0; margin: 1.8rem 0 0; display: grid; gap: .9rem; }
+.showcase-points li { position: relative; padding-left: 1.4rem; }
+.showcase-points li::before { content: ""; position: absolute; left: 0; top: .55em; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
+.showcase-points strong { display: block; font-family: var(--font-display); font-weight: 600; color: #fff; }
+.showcase-points span { font-size: .9rem; color: rgba(255,255,255,.62); }
+.showcase-cta { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 2rem; }
+.btn-ghost-light { --bg: transparent; --fg: #fff; border-color: rgba(255,255,255,.3); }
+.showcase .btn-orange::after { background: #fff; }
+.showcase .btn-orange:hover { color: var(--ink); border-color: #fff; }
 @media (max-width: 900px) { .showcase-grid { grid-template-columns: 1fr; } .tabs { flex-direction: row; overflow-x: auto; scrollbar-width: none; } .tab-btn { min-width: 220px; } }
 
 /* Caja 3D */
 .box3d-wrap { perspective: 1100px; width: 100%; height: 100%; display: grid; place-items: center; cursor: grab; touch-action: pan-y; }
 .box3d-wrap:active { cursor: grabbing; }
-.box3d { --w: 200px; --h: 260px; --d: 90px; position: relative; width: var(--w); height: var(--h); transform-style: preserve-3d; transform: rotateX(-14deg) rotateY(-30deg); }
-.box3d .face { position: absolute; display: grid; place-items: center; background: #fff; border: 1px solid rgba(0,0,0,.08); overflow: hidden; backface-visibility: hidden; }
+/* Medidas reales (tapa 18 x 11,7 cm, alto estimado 4 cm) a 16px por cm */
+/* Caja con tapa: medidas reales (tapa 18 x 11,7 cm) a 16px por cm.
+   --w/--h: tapa · --d: alto total · --l: borde de la tapa · --o: cuanto sobresale la tapa de la base */
+.box3d { --w: 288px; --h: 187px; --d: 64px; --l: 34px; --o: 5px;
+  --bw: calc(var(--w) - 2 * var(--o)); --bh: calc(var(--h) - 2 * var(--o)); --b: calc(var(--d) - var(--l));
+  --zl: calc(var(--d) / 2 - var(--l) / 2); --zb: calc(var(--b) / 2 - var(--d) / 2);
+  position: relative; width: var(--w); height: var(--h); transform-style: preserve-3d; transform: rotateX(-14deg) rotateY(-30deg); }
+.box3d .face { position: absolute; left: calc(50% - var(--fw) / 2); top: calc(50% - var(--fh) / 2); width: var(--fw); height: var(--fh); margin: 0; min-height: 0; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; backface-visibility: hidden; }
 .box3d .face img { width: 100%; height: 100%; object-fit: cover; }
-.box3d .face.front, .box3d .face.back { width: var(--w); height: var(--h); }
-.box3d .face.left, .box3d .face.right { width: var(--d); height: var(--h); left: calc((var(--w) - var(--d)) / 2); }
-.box3d .face.top, .box3d .face.bottom { width: var(--w); height: var(--d); top: calc((var(--h) - var(--d)) / 2); }
-.box3d .front  { transform: translateZ(calc(var(--d) / 2)); }
-.box3d .back   { transform: rotateY(180deg) translateZ(calc(var(--d) / 2)); }
-.box3d .right  { transform: rotateY(90deg) translateZ(calc(var(--w) / 2)); }
-.box3d .left   { transform: rotateY(-90deg) translateZ(calc(var(--w) / 2)); }
-.box3d .top    { transform: rotateX(90deg) translateZ(calc(var(--h) / 2)); }
-.box3d .bottom { transform: rotateX(-90deg) translateZ(calc(var(--h) / 2)); }
+/* Tapa (negra) */
+.box3d .lid { background: linear-gradient(180deg, #0a0a0a, #161616); border: 1px solid rgba(255,255,255,.06); }
+.box3d .lid.front  { --fw: var(--w); --fh: var(--h); transform: translateZ(calc(var(--d) / 2)); border: 0; }
+.box3d .lid.back   { --fw: var(--w); --fh: var(--h); transform: translateZ(calc(var(--d) / 2 - var(--l))) rotateY(180deg); }
+.box3d .lid.right  { --fw: var(--l); --fh: var(--h); transform: translate3d(calc(var(--w) / 2), 0, var(--zl)) rotateY(90deg); }
+.box3d .lid.left   { --fw: var(--l); --fh: var(--h); transform: translate3d(calc(var(--w) / -2), 0, var(--zl)) rotateY(-90deg); }
+.box3d .lid.top    { --fw: var(--w); --fh: var(--l); transform: translate3d(0, calc(var(--h) / -2), var(--zl)) rotateX(90deg); }
+.box3d .lid.bottom { --fw: var(--w); --fh: var(--l); transform: translate3d(0, calc(var(--h) / 2), var(--zl)) rotateX(-90deg); }
+/* Base (blanca, un poco más chica que la tapa) */
+.box3d .base { background: linear-gradient(180deg, #f6f6f6, #e9e9e9); border: 1px solid rgba(0,0,0,.12); }
+.box3d .base.back   { --fw: var(--bw); --fh: var(--bh); background: #f2f2f2; transform: translateZ(calc(var(--d) / -2)) rotateY(180deg); }
+.box3d .base.right  { --fw: var(--b); --fh: var(--bh); transform: translate3d(calc(var(--bw) / 2), 0, var(--zb)) rotateY(90deg); }
+.box3d .base.left   { --fw: var(--b); --fh: var(--bh); transform: translate3d(calc(var(--bw) / -2), 0, var(--zb)) rotateY(-90deg); }
+.box3d .base.top    { --fw: var(--bw); --fh: var(--b); transform: translate3d(0, calc(var(--bh) / -2), var(--zb)) rotateX(90deg); }
+.box3d .base.bottom { --fw: var(--bw); --fh: var(--b); transform: translate3d(0, calc(var(--bh) / 2), var(--zb)) rotateX(-90deg); }
 .box3d .face.slot { border: 1.5px dashed rgba(242,106,27,.7); background: repeating-linear-gradient(45deg, #fff, #fff 10px, #FFF6F0 10px, #FFF6F0 20px); }
-.box3d .face.slot::before { font-size: .7rem; padding: .3rem; }
-.box3d-shadow { position: absolute; left: 50%; bottom: 14%; width: 240px; height: 30px; transform: translateX(-50%); background: radial-gradient(ellipse, rgba(0,0,0,.6), transparent 70%); filter: blur(6px); }
-@media (max-width: 560px) { .box3d { --w: 150px; --h: 196px; --d: 70px; } }
+.box3d .face.slot::before { font-size: .6rem; padding: .2rem .4rem; white-space: nowrap; }
+.box3d-shadow { position: absolute; left: 50%; bottom: 22%; width: 340px; height: 30px; transform: translateX(-50%); background: radial-gradient(ellipse, rgba(0,0,0,.6), transparent 70%); filter: blur(6px); }
+@media (max-width: 560px) { .box3d { --w: 198px; --h: 129px; --d: 44px; --l: 24px; --o: 4px; } }
 
 /* Antes / después */
 .compare { position: relative; width: 82%; aspect-ratio: 1/1; border-radius: 18px; overflow: hidden; user-select: none; --pos: 50%; touch-action: pan-y; }
