@@ -1,0 +1,9 @@
+{
+  // Sitio estático: Cloudflare sirve los archivos de esta carpeta tal cual.
+  "name": "syjpack",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./"
+  }
+}
