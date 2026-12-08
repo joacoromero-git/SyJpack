@@ -299,6 +299,8 @@
       const list = visible();
       const c = list[idx]; if (!c) return;
       const d = data(c);
+      lb.currentProduct = d;
+      const lbAdd = $('.lb-add', lb); if (lbAdd) lbAdd.style.display = d.cart === false ? 'none' : '';
       viewIdx = Math.min(viewIdx, d.views.length - 1);
       refEl.textContent = d.ref; nameEl.textContent = d.name; descEl.textContent = d.desc || '';
       specsEl.innerHTML = d.specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -359,6 +361,248 @@
       if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
       sx = null;
     });
+  }
+
+  /* ---------- Carrito (solo en páginas con <body data-cart>) ---------- */
+  if (document.body.hasAttribute('data-cart')) {
+    const KEY = 'syj-cart';
+    // Precios por cantidad. Cada grupo suma las unidades de todos sus modelos y el precio por
+    // unidad sale de ese total. tiers = [desde cuántas unidades, precio ARS por unidad].
+    // start = unidades que suma cada "Agregar al carrito"; step = cuánto suman/restan − y + en el carrito.
+    const GROUPS = [
+      { match: (ref) => ref.startsWith('CM-'), label: 'Cajas de medias', min: 100, start: 10, step: 10,
+        tiers: [[100, 600], [500, 480], [1000, 400]],
+        help: 'El precio es por el total: podés combinar modelos. Tocá una cantidad para completar tu pedido.' },
+      { match: (ref) => ['CB-02', 'CB-04'].includes(ref), label: 'Cajas de boxer 12 × 12 × 3,5 cm', min: 1000, start: 1000, step: 100,
+        tiers: [[1000, 135], [10000, 130]],
+        help: 'El precio es por el total: podés combinar estos modelos. Venta a partir de 1.000 unidades.' },
+      { match: (ref) => ['CB-01', 'CB-03', 'CB-05', 'CB-06', 'CB-07', 'CB-08'].includes(ref), label: 'Cajas de boxer 12,5 × 15 × 4,5 cm', min: 1000, start: 1000, step: 100,
+        tiers: [[1000, 190], [10000, 180]],
+        help: 'El precio es por el total: podés combinar estos modelos. Venta a partir de 1.000 unidades.' }
+    ];
+    const groupOf = (ref) => GROUPS.find((g) => g.match(String(ref))) || null;
+    const unitFor = (g, q) => g.tiers.reduce((p, [from, price]) => (q >= from ? price : p), g.tiers[0][1]);
+    const nextTier = (g, q) => g.tiers.find(([from]) => from > q);
+    const money = (n) => '$' + Math.round(n).toLocaleString('es-AR');
+    const num = (n) => Number(n).toLocaleString('es-AR');
+    const fixQty = (q) => Math.max(1, Math.floor(+q) || 1);
+    const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const load = () => { try { const a = JSON.parse(store.get(KEY)) || []; a.forEach((it) => { it.qty = fixQty(it.qty); }); return a; } catch (e) { return []; } };
+    let items = load();
+    const save = () => store.set(KEY, JSON.stringify(items));
+    const groupTotal = (g) => items.filter((it) => groupOf(it.ref) === g).reduce((n, it) => n + it.qty, 0);
+    // Resumen del carrito: grupos con precio (con sus modelos) y modelos a cotizar
+    const summary = () => {
+      const groups = GROUPS.map((g) => {
+        const rows = []; items.forEach((it, i) => { if (groupOf(it.ref) === g) rows.push([it, i]); });
+        const total = rows.reduce((n, [it]) => n + it.qty, 0), unit = unitFor(g, total);
+        return { g, rows, total, unit, sum: unit * total, ok: total >= g.min };
+      }).filter((x) => x.rows.length);
+      const others = []; items.forEach((it, i) => { if (!groupOf(it.ref)) others.push([it, i]); });
+      return { groups, others, sum: groups.reduce((n, x) => n + x.sum, 0), short: groups.filter((x) => !x.ok) };
+    };
+    const bagIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>';
+
+    // Botón flotante
+    const fab = document.createElement('button');
+    fab.type = 'button'; fab.className = 'cart-fab'; fab.setAttribute('aria-label', 'Abrir carrito');
+    fab.innerHTML = `${bagIcon}<span class="cart-count" aria-hidden="true">0</span>`;
+    document.body.appendChild(fab);
+
+    // Panel lateral
+    const drawer = document.createElement('div');
+    drawer.className = 'cart-drawer'; drawer.setAttribute('aria-hidden', 'true');
+    drawer.innerHTML = `
+      <div class="cart-backdrop" data-cart-close></div>
+      <aside class="cart-panel" role="dialog" aria-modal="true" aria-label="Carrito">
+        <header class="cart-head">
+          <h2>Tu pedido <span class="cart-head-count"></span></h2>
+          <button type="button" class="circle-btn cart-close" data-cart-close aria-label="Cerrar carrito"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </header>
+        <div class="cart-body">
+          <ul class="cart-list"></ul>
+          <div class="cart-empty">${bagIcon}<p>Tu carrito está vacío.</p><span>Agregá cajas y te enviamos el pedido por WhatsApp.</span></div>
+        </div>
+        <footer class="cart-foot">
+          <div class="cart-total"><span class="cart-total-label">Total</span><strong></strong></div>
+          <p class="cart-total-note"></p>
+          <label class="cart-note-label" for="cart-note">Comentarios <small>(opcional)</small></label>
+          <textarea id="cart-note" class="cart-note" rows="2" placeholder="Ej.: con mi logo, colores, fecha de entrega…"></textarea>
+          <a class="btn btn-wa cart-send" href="#" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
+          <button type="button" class="cart-clear">Vaciar carrito</button>
+          <p class="cart-legal">No se cobra nada ahora: te confirmamos el pedido y el plazo de entrega por WhatsApp.</p>
+        </footer>
+      </aside>`;
+    document.body.appendChild(drawer);
+    const list = $('.cart-list', drawer), note = $('.cart-note', drawer), send = $('.cart-send', drawer);
+
+    // Aviso "agregado"
+    const toast = document.createElement('div');
+    toast.className = 'cart-toast'; toast.setAttribute('role', 'status');
+    document.body.appendChild(toast);
+    let toastTimer;
+    const notify = (msg) => { toast.textContent = msg; toast.classList.add('is-on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('is-on'), 2400); };
+
+    const message = () => {
+      const s = summary();
+      let msg = 'Hola SyJ Pack, quiero hacer este pedido:';
+      s.groups.forEach((x) => {
+        msg += `\n\n${x.g.label} (${num(x.total)} u. a ${money(x.unit)} c/u):\n`;
+        msg += x.rows.map(([it]) => `• ${num(it.qty)} × ${it.name} (${it.ref}) — ${money(x.unit * it.qty)}`).join('\n');
+        if (s.groups.length > 1) msg += `\nSubtotal: ${money(x.sum)}`;
+      });
+      if (s.groups.length) msg += `\n\nTotal: ${money(s.sum)}`;
+      if (s.others.length) {
+        msg += s.groups.length ? '\n\nOtros modelos (a cotizar):\n' : '\n';
+        msg += s.others.map(([it]) => `• ${it.qty} × ${it.name} (${it.ref})`).join('\n');
+      }
+      if (note.value.trim()) msg += `\n\nComentarios: ${note.value.trim()}`;
+      return msg;
+    };
+    const qtyControl = (it, i, step) => `
+            <div class="cart-qty">
+              <button type="button" data-act="dec" data-i="${i}" aria-label="Restar ${step}">−</button>
+              <input type="number" min="1" inputmode="numeric" value="${it.qty}" data-i="${i}" aria-label="Cantidad de ${esc(it.name)}">
+              <button type="button" data-act="inc" data-i="${i}" aria-label="Sumar ${step}">+</button>
+            </div>`;
+    const itemRow = (it, i, x) => `
+        <li class="cart-item${x ? ' is-priced' : ''}">
+          <img src="${esc(it.thumb)}" alt="" loading="lazy">
+          <div class="cart-info">
+            <span class="card-ref">REF. ${esc(it.ref)}</span>
+            <strong>${esc(it.name)}</strong>
+            ${x
+              ? `<div class="cart-row">${qtyControl(it, i, x.g.step)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(x.unit * it.qty)}</span></div>`
+              : qtyControl(it, i, 1)}
+          </div>
+          <button type="button" class="cart-remove" data-act="del" data-i="${i}" aria-label="Quitar ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </li>`;
+    const groupHead = (x, gi) => {
+      const { g, total, unit, ok } = x, nx = nextTier(g, total);
+      const goal = nx ? nx[0] : g.tiers[g.tiers.length - 1][0];
+      const pct = Math.min(100, (total / goal) * 100);
+      const last = g.tiers.length - 1;
+      const activeFrom = ok ? g.tiers.filter(([from]) => total >= from).pop()[0] : null;
+      const chips = g.tiers.map(([from, price], k) => {
+        const reached = total >= from;
+        const label = `${num(from)}${k === last ? '+' : ''} u.`;
+        return `<button type="button" class="cart-tier${from === activeFrom ? ' is-active' : ''}${reached ? ' is-reached' : ''}" data-act="fill" data-g="${gi}" data-q="${from}" ${reached ? 'disabled' : ''} aria-label="${reached ? `${label}: ${money(price)} por unidad` : `Completar a ${num(from)} unidades: ${money(price)} por unidad`}"><b>${label}</b><span>${money(price)} c/u</span></button>`;
+      }).join('');
+      const hint = !ok
+        ? `Te faltan ${num(g.min - total)} u. para el mínimo de ${num(g.min)}`
+        : nx ? `Sumá ${num(nx[0] - total)} u. más y pagás ${money(nx[1])} c/u` : (g.tiers.length > 1 ? 'Ya tenés el mejor precio' : 'Mínimo alcanzado');
+      return `
+        <li class="cart-group${ok ? '' : ' is-short'}">
+          <div class="cart-group-top"><strong>${g.label}</strong><span>${num(total)} u.${ok ? ` · ${money(unit)} c/u` : ''}</span></div>
+          <div class="cart-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+          <span class="cart-hint">${hint}</span>
+          <div class="cart-tiers" role="group" aria-label="Precio según el total" style="grid-template-columns:repeat(${Math.max(g.tiers.length, 2)},1fr)">${chips}</div>
+          ${g.help ? `<p class="cart-group-help">${g.help}</p>` : ''}
+        </li>`;
+    };
+    const render = () => {
+      const n = items.length, s = summary();
+      $('.cart-count', fab).textContent = n > 99 ? '99+' : n;
+      fab.classList.toggle('has-items', n > 0);
+      fab.setAttribute('aria-label', n ? `Abrir carrito (${n} ${n === 1 ? 'modelo' : 'modelos'})` : 'Abrir carrito');
+      $('.cart-head-count', drawer).textContent = n ? `· ${n} ${n === 1 ? 'modelo' : 'modelos'}` : '';
+      drawer.classList.toggle('is-empty', !n);
+      let html = '';
+      s.groups.forEach((x) => { html += groupHead(x, GROUPS.indexOf(x.g)) + x.rows.map(([it, i]) => itemRow(it, i, x)).join(''); });
+      if (s.others.length) {
+        if (s.groups.length) html += '<li class="cart-sub">Otros modelos · a cotizar</li>';
+        html += s.others.map(([it, i]) => itemRow(it, i, null)).join('');
+      }
+      list.innerHTML = html;
+      drawer.classList.toggle('has-total', s.groups.length > 0);
+      $('.cart-total strong', drawer).textContent = money(s.sum);
+      $('.cart-total-note', drawer).textContent = s.groups.length && s.others.length ? `+ ${s.others.length} ${s.others.length === 1 ? 'modelo' : 'modelos'} a cotizar por WhatsApp` : '';
+      const blocked = s.short.length > 0;
+      send.classList.toggle('is-disabled', blocked);
+      send.setAttribute('aria-disabled', String(blocked));
+      send.textContent = !blocked ? 'Enviar pedido por WhatsApp'
+        : s.short.length === 1 ? `Faltan ${num(s.short[0].g.min - s.short[0].total)} u. para el mínimo` : 'Completá los mínimos del pedido';
+      send.href = n && !blocked ? waLink(message()) : '#';
+    };
+    const add = (d) => {
+      if (d.cart === false) return;
+      const g = groupOf(d.ref);
+      const found = items.find((it) => it.ref === d.ref);
+      if (found) found.qty += g ? g.start : 1;
+      else items.push({ ref: d.ref, name: d.name, thumb: (d.views[0] || {}).thumb || '', qty: g ? g.start : 1 });
+      save(); render();
+      fab.classList.remove('bump'); void fab.offsetWidth; fab.classList.add('bump');
+      if (!g) return notify(`${d.name} agregado al carrito`);
+      const t = groupTotal(g);
+      notify(t < g.min ? `${d.name} agregado · llevás ${num(t)} de ${num(g.min)} u.` : `${d.name} agregado · ${num(t)} u. en total`);
+    };
+    // Completa el total del grupo hasta "q", repartiendo entre sus modelos
+    const fill = (g, q) => {
+      const rows = items.filter((it) => groupOf(it.ref) === g), rest = q - groupTotal(g);
+      if (!rows.length || rest <= 0) return;
+      const chunk = rest % g.step === 0 ? g.step : 1, parts = rest / chunk;
+      const per = Math.floor(parts / rows.length), extra = parts % rows.length;
+      rows.forEach((it, k) => { it.qty += (per + (k < extra ? 1 : 0)) * chunk; });
+    };
+
+    let lastFocus = null;
+    const openCart = () => {
+      lastFocus = document.activeElement;
+      items = load(); render();
+      drawer.classList.add('is-open'); drawer.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('no-scroll');
+      $('.cart-close', drawer).focus();
+    };
+    const closeCart = () => {
+      drawer.classList.remove('is-open'); drawer.setAttribute('aria-hidden', 'true');
+      if (!(lb && lb.classList.contains('is-open'))) document.body.classList.remove('no-scroll');
+      if (lastFocus) lastFocus.focus();
+    };
+    fab.addEventListener('click', openCart);
+    $$('[data-cart-close]', drawer).forEach((b) => b.addEventListener('click', closeCart));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawer.classList.contains('is-open')) { e.stopImmediatePropagation(); closeCart(); } }, true);
+
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-act]'); if (!b) return;
+      if (b.dataset.act === 'fill') { fill(GROUPS[+b.dataset.g], +b.dataset.q); save(); render(); return; }
+      const i = +b.dataset.i, it = items[i]; if (!it) return;
+      const g = groupOf(it.ref), step = g ? g.step : 1;
+      if (b.dataset.act === 'inc') it.qty += step;
+      if (b.dataset.act === 'dec') it.qty = fixQty(it.qty - step);
+      if (b.dataset.act === 'del') items.splice(i, 1);
+      save(); render();
+    });
+    list.addEventListener('change', (e) => {
+      const inp = e.target.closest('input[data-i]'); if (!inp) return;
+      const it = items[+inp.dataset.i]; if (!it) return;
+      it.qty = fixQty(inp.value);
+      save(); render();
+    });
+    note.addEventListener('input', () => { if (items.length && !send.classList.contains('is-disabled')) send.href = waLink(message()); });
+    send.addEventListener('click', (e) => { if (!items.length || send.classList.contains('is-disabled')) e.preventDefault(); });
+    $('.cart-clear', drawer).addEventListener('click', () => { items = []; save(); render(); });
+
+    // Botón en cada tarjeta
+    $$('.product-card').forEach((card) => {
+      const actions = $('.card-actions', card); if (!actions || JSON.parse(card.dataset.product).cart === false) return;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn btn-orange btn-sm card-add';
+      b.innerHTML = `${bagIcon}Agregar al carrito`;
+      b.addEventListener('click', () => add(JSON.parse(card.dataset.product)));
+      actions.prepend(b);
+    });
+    // Botón en el detalle del producto
+    if (lb) {
+      const la = $('.lb-actions', lb);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn btn-orange lb-add';
+      b.innerHTML = `${bagIcon}Agregar al carrito`;
+      b.addEventListener('click', () => { if (lb.currentProduct) add(lb.currentProduct); });
+      la.prepend(b);
+    }
+    // Si se agrega desde otra pestaña, mantener el contador al día
+    window.addEventListener('storage', (e) => { if (e.key === KEY) { items = load(); render(); } });
+    render();
   }
 
   /* ---------- Burbuja del WhatsApp flotante ---------- */
