@@ -235,6 +235,7 @@
       const q = parseInt(qty.value, 10);
       qtyOut.textContent = q >= 5000 ? '+5000 u.' : `${q} u.`;
       const lines = ['Hola SyJ Pack, quiero pedir un presupuesto:'];
+      const company = $('#q-company', quote).value.trim(); if (company) lines.push(`• Empresa: ${company}`);
       const prod = val('q-prod'); if (prod) lines.push(`• Producto: ${prod}`);
       const mat = val('q-mat'); if (mat) lines.push(`• Material: ${mat}`);
       const ext = vals('q-extra'); if (ext.length) lines.push(`• Extras: ${ext.join(', ')}`);
@@ -247,6 +248,21 @@
       preview.textContent = msg;
       send.href = waLink(msg);
     };
+    // Empresa es obligatoria: sin ella no se abre WhatsApp
+    const company = $('#q-company', quote), companyErr = $('#q-company-err', quote);
+    const setCompanyError = (on) => {
+      company.classList.toggle('is-invalid', on);
+      company.setAttribute('aria-invalid', String(on));
+      companyErr.hidden = !on;
+    };
+    company.addEventListener('input', () => { if (company.value.trim()) setCompanyError(false); });
+    send.addEventListener('click', (e) => {
+      if (company.value.trim()) return;
+      e.preventDefault();
+      setCompanyError(true);
+      company.focus();
+      company.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
     quote.addEventListener('input', build);
     quote.addEventListener('change', build);
     build();
@@ -287,12 +303,51 @@
     const refEl = $('.lb-ref', lb), nameEl = $('.lb-name', lb), descEl = $('.lb-desc', lb), specsEl = $('.lb-specs', lb);
     const waBtn = $('.lb-wa', lb), counter = $('.lb-counter', lb);
     let idx = 0, viewIdx = 0, lastFocus = null;
+    // Medidas para elegir (se cargan en la página con window.SYJ_MEDIDAS = { 'REF': ['medida', ...] })
+    const escHtml = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const sizesEl = document.createElement('div'); sizesEl.className = 'lb-sizes'; sizesEl.hidden = true; specsEl.after(sizesEl);
+    let sizeIdx = -1, sizeRef = null;
+    // Cada medida puede ser un texto o { medida, precio }. precio: número en pesos por unidad (o texto).
+    const sizesFor = (d) => ((window.SYJ_MEDIDAS || {})[d.ref] || [])
+      .map((x) => (x && typeof x === 'object' ? { medida: String(x.medida ?? '').trim(), precio: x.precio } : { medida: String(x ?? '').trim(), precio: null }))
+      .filter((x) => x.medida !== '');
+    const priceText = (p) => {
+      if (p === null || p === undefined || String(p).trim() === '') return '';
+      const n = Number(String(p).replace(/[$\s.]/g, '').replace(',', '.'));
+      return Number.isFinite(n) && String(p).trim() !== '#' ? `$${Math.round(n).toLocaleString('es-AR')}` : String(p).trim();
+    };
+    const setWa = (d) => {
+      const sz = sizesFor(d)[sizeIdx];
+      const pr = sz ? priceText(sz.precio) : '';
+      waBtn.href = waLink(`Hola SyJ Pack, quiero consultar por el modelo ${d.name} (${d.ref})${sz ? ` en la medida ${sz.medida}${pr ? ` (${pr} c/u)` : ''}` : ''}.`);
+    };
+    const renderSizes = (d) => {
+      const list = sizesFor(d);
+      if (sizeRef !== d.ref) { sizeIdx = -1; sizeRef = d.ref; }
+      sizesEl.hidden = !list.length;
+      const sel = list[sizeIdx];
+      const hasPrices = list.some((x) => priceText(x.precio) !== '');
+      const pr = sel ? priceText(sel.precio) : '';
+      lb.hasSizes = list.length > 0; lb.currentSize = sel || null;
+      sizesEl.innerHTML = list.length ? `<p class="lb-sizes-title">Elegí la medida<span>${sel ? escHtml(sel.medida) : `${list.length} ${list.length === 1 ? 'opción' : 'opciones'}`}</span></p>` +
+        `<div class="lb-sizes-grid">${list.map((x, i) => `<button type="button" class="lb-size${i === sizeIdx ? ' is-active' : ''}" data-i="${i}" aria-pressed="${i === sizeIdx}">${escHtml(x.medida)}</button>`).join('')}</div>` +
+        (hasPrices ? `<div class="lb-price${sel ? ' is-set' : ''}" aria-live="polite">${sel
+          ? `<span>Precio por unidad · ${escHtml(sel.medida)}</span><strong>${pr ? escHtml(pr) : 'A consultar'}</strong>`
+          : '<span>Precio por unidad</span><em>Elegí una medida para ver el precio</em>'}</div>` : '') : '';
+      setWa(d);
+    };
+    sizesEl.addEventListener('click', (e) => {
+      const b = e.target.closest('.lb-size'); if (!b || !lb.currentProduct) return;
+      sizeIdx = +b.dataset.i === sizeIdx ? -1 : +b.dataset.i; renderSizes(lb.currentProduct);
+    });
     const visible = () => cards.filter((c) => !c.classList.contains('is-hidden'));
     const data = (c) => JSON.parse(c.dataset.product);
+    let imgToken = 0;
     const setImg = (src, alt) => {
+      const t = ++imgToken;
       img.classList.add('is-fading');
       const n = new Image();
-      n.onload = n.onerror = () => { img.src = src; img.alt = alt; img.classList.remove('is-fading'); };
+      n.onload = n.onerror = () => { if (t !== imgToken) return; img.src = src; img.alt = alt; img.classList.remove('is-fading'); };
       n.src = src;
     };
     const render = () => {
@@ -300,14 +355,14 @@
       const c = list[idx]; if (!c) return;
       const d = data(c);
       lb.currentProduct = d;
-      const lbAdd = $('.lb-add', lb); if (lbAdd) lbAdd.style.display = d.cart === false ? 'none' : '';
+      const lbAdd = $('.lb-add', lb); if (lbAdd) lbAdd.style.display = d.cart === false ? 'none' : ''; waBtn.style.display = d.consult === false ? 'none' : '';
       viewIdx = Math.min(viewIdx, d.views.length - 1);
       refEl.textContent = d.ref; nameEl.textContent = d.name; descEl.textContent = d.desc || '';
       specsEl.innerHTML = d.specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
       setImg(d.views[viewIdx].src, `${d.name} — ${d.views[viewIdx].label}`);
       thumbs.innerHTML = d.views.length > 1 ? d.views.map((v, i) => `<button type="button" class="${i === viewIdx ? 'is-active' : ''}" data-i="${i}"><img src="${v.thumb}" alt="" loading="lazy">${v.label}</button>`).join('') : '';
       thumbs.style.display = d.views.length > 1 ? '' : 'none';
-      waBtn.href = waLink(`Hola SyJ Pack, quiero consultar por el modelo ${d.name} (${d.ref}).`);
+      renderSizes(d);
       counter.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(list.length).padStart(2, '0')}`;
       zoom.classList.remove('is-zoomed');
     };
@@ -386,8 +441,33 @@
     const money = (n) => '$' + Math.round(n).toLocaleString('es-AR');
     const num = (n) => Number(n).toLocaleString('es-AR');
     const fixQty = (q) => Math.max(1, Math.floor(+q) || 1);
+    // Precio por unidad de un producto con medida (null si no tiene precio cargado)
+    const parsePrice = (p) => {
+      if (p === null || p === undefined || String(p).trim() === '' || String(p).trim() === '#') return null;
+      const n = Number(String(p).replace(/[$\s.]/g, '').replace(',', '.'));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const normSizes = (raw) => (raw || [])
+      .map((x) => (x && typeof x === 'object' ? { medida: String(x.medida ?? '').trim(), precio: x.precio ?? null } : { medida: String(x ?? '').trim(), precio: null }))
+      .filter((x) => x.medida !== '');
+    const liveSizes = (ref) => normSizes((window.SYJ_MEDIDAS || {})[ref]);
+    const hasSizes = (ref) => liveSizes(ref).length > 0;
+    // Medidas de un producto del carrito: las de la página si están, si no las que se guardaron al agregarlo
+    const sizeList = (it) => { const live = liveSizes(it.ref); return live.length ? live : normSizes(it.sizes); };
+    const setSize = (it, medida) => {
+      const o = sizeList(it).find((x) => x.medida === medida);
+      it.size = medida; const pr = parsePrice(o ? o.precio : null);
+      if (pr) it.price = pr; else delete it.price;
+    };
+    const label = (it) => `${it.name}${it.size ? ` · ${it.size}` : ''}`;
     const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const load = () => { try { const a = JSON.parse(store.get(KEY)) || []; a.forEach((it) => { it.qty = fixQty(it.qty); }); return a; } catch (e) { return []; } };
+    const load = () => {
+      try {
+        const a = JSON.parse(store.get(KEY)) || [];
+        a.forEach((it) => { it.qty = fixQty(it.qty); if (it.size && liveSizes(it.ref).length) { it.sizes = liveSizes(it.ref); setSize(it, it.size); } });
+        return a;
+      } catch (e) { return []; }
+    };
     let items = load();
     const save = () => store.set(KEY, JSON.stringify(items));
     const groupTotal = (g) => items.filter((it) => groupOf(it.ref) === g).reduce((n, it) => n + it.qty, 0);
@@ -398,8 +478,10 @@
         const total = rows.reduce((n, [it]) => n + it.qty, 0), unit = unitFor(g, total);
         return { g, rows, total, unit, sum: unit * total, ok: total >= g.min };
       }).filter((x) => x.rows.length);
-      const others = []; items.forEach((it, i) => { if (!groupOf(it.ref)) others.push([it, i]); });
-      return { groups, others, sum: groups.reduce((n, x) => n + x.sum, 0), short: groups.filter((x) => !x.ok) };
+      const priced = [], others = [];
+      items.forEach((it, i) => { if (!groupOf(it.ref)) (it.price ? priced : others).push([it, i]); });
+      const pricedSum = priced.reduce((n, [it]) => n + it.price * it.qty, 0);
+      return { groups, priced, others, sum: groups.reduce((n, x) => n + x.sum, 0) + pricedSum, short: groups.filter((x) => !x.ok) };
     };
     const bagIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>';
 
@@ -421,7 +503,7 @@
         </header>
         <div class="cart-body">
           <ul class="cart-list"></ul>
-          <div class="cart-empty">${bagIcon}<p>Tu carrito está vacío.</p><span>Agregá cajas y te enviamos el pedido por WhatsApp.</span></div>
+          <div class="cart-empty">${bagIcon}<p>Tu carrito está vacío.</p><span>Agregá productos y te enviamos el pedido por WhatsApp.</span></div>
         </div>
         <footer class="cart-foot">
           <div class="cart-total"><span class="cart-total-label">Total</span><strong></strong></div>
@@ -451,10 +533,14 @@
         msg += x.rows.map(([it]) => `• ${num(it.qty)} × ${it.name} (${it.ref}) — ${money(x.unit * it.qty)}`).join('\n');
         if (s.groups.length > 1) msg += `\nSubtotal: ${money(x.sum)}`;
       });
-      if (s.groups.length) msg += `\n\nTotal: ${money(s.sum)}`;
+      if (s.priced.length) {
+        msg += '\n\n' + s.priced.map(([it]) => `• ${num(it.qty)} × ${label(it)} (${it.ref}) — ${money(it.price * it.qty)} (${money(it.price)} c/u)`).join('\n');
+      }
+      const totalCount = s.groups.length + s.priced.length;
+      if (totalCount) msg += `\n\nTotal: ${money(s.sum)}`;
       if (s.others.length) {
-        msg += s.groups.length ? '\n\nOtros modelos (a cotizar):\n' : '\n';
-        msg += s.others.map(([it]) => `• ${it.qty} × ${it.name} (${it.ref})`).join('\n');
+        msg += totalCount ? '\n\nOtros modelos (a cotizar):\n' : '\n';
+        msg += s.others.map(([it]) => `• ${num(it.qty)} × ${label(it)} (${it.ref})`).join('\n');
       }
       if (note.value.trim()) msg += `\n\nComentarios: ${note.value.trim()}`;
       return msg;
@@ -465,15 +551,27 @@
               <input type="number" min="1" inputmode="numeric" value="${it.qty}" data-i="${i}" aria-label="Cantidad de ${esc(it.name)}">
               <button type="button" data-act="inc" data-i="${i}" aria-label="Sumar ${step}">+</button>
             </div>`;
+    const sizePick = (it, i) => {
+      const opts = sizeList(it);
+      if (!opts.some((o) => o.medida === it.size)) opts.unshift({ medida: it.size, precio: it.price || null });
+      return `
+            <div class="cart-size">
+              <label for="cart-size-${i}">Medida</label>
+              <select id="cart-size-${i}" data-size-i="${i}">${opts.map((o) => { const pr = parsePrice(o.precio); return `<option value="${esc(o.medida)}"${o.medida === it.size ? ' selected' : ''}>${esc(o.medida)}${pr ? ` · ${money(pr)} c/u` : ''}</option>`; }).join('')}</select>
+            </div>`;
+    };
     const itemRow = (it, i, x) => `
-        <li class="cart-item${x ? ' is-priced' : ''}">
+        <li class="cart-item${x || it.price ? ' is-priced' : ''}">
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
           <div class="cart-info">
             <span class="card-ref">REF. ${esc(it.ref)}</span>
             <strong>${esc(it.name)}</strong>
+            ${it.size ? sizePick(it, i) : ''}
             ${x
               ? `<div class="cart-row">${qtyControl(it, i, x.g.step)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(x.unit * it.qty)}</span></div>`
-              : qtyControl(it, i, 1)}
+              : it.price
+                ? `<div class="cart-row">${qtyControl(it, i, 1)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(it.price * it.qty)}</span></div>`
+                : qtyControl(it, i, 1)}
           </div>
           <button type="button" class="cart-remove" data-act="del" data-i="${i}" aria-label="Quitar ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </li>`;
@@ -486,7 +584,8 @@
       const chips = g.tiers.map(([from, price], k) => {
         const reached = total >= from;
         const label = `${num(from)}${k === last ? '+' : ''} u.`;
-        return `<button type="button" class="cart-tier${from === activeFrom ? ' is-active' : ''}${reached ? ' is-reached' : ''}" data-act="fill" data-g="${gi}" data-q="${from}" ${reached ? 'disabled' : ''} aria-label="${reached ? `${label}: ${money(price)} por unidad` : `Completar a ${num(from)} unidades: ${money(price)} por unidad`}"><b>${label}</b><span>${money(price)} c/u</span></button>`;
+        const exact = total === from;
+        return `<button type="button" class="cart-tier${from === activeFrom ? ' is-active' : ''}${reached ? ' is-reached' : ''}" data-act="fill" data-g="${gi}" data-q="${from}" ${exact ? 'disabled' : ''} aria-label="${exact ? `${label}: ${money(price)} por unidad` : `${total < from ? 'Completar' : 'Bajar'} a ${num(from)} unidades: ${money(price)} por unidad`}"><b>${label}</b><span>${money(price)} c/u</span></button>`;
       }).join('');
       const hint = !ok
         ? `Te faltan ${num(g.min - total)} u. para el mínimo de ${num(g.min)}`
@@ -509,14 +608,16 @@
       drawer.classList.toggle('is-empty', !n);
       let html = '';
       s.groups.forEach((x) => { html += groupHead(x, GROUPS.indexOf(x.g)) + x.rows.map(([it, i]) => itemRow(it, i, x)).join(''); });
+      html += s.priced.map(([it, i]) => itemRow(it, i, null)).join('');
+      const totalCount = s.groups.length + s.priced.length;
       if (s.others.length) {
-        if (s.groups.length) html += '<li class="cart-sub">Otros modelos · a cotizar</li>';
+        if (totalCount) html += '<li class="cart-sub">Otros modelos · a cotizar</li>';
         html += s.others.map(([it, i]) => itemRow(it, i, null)).join('');
       }
       list.innerHTML = html;
-      drawer.classList.toggle('has-total', s.groups.length > 0);
+      drawer.classList.toggle('has-total', totalCount > 0);
       $('.cart-total strong', drawer).textContent = money(s.sum);
-      $('.cart-total-note', drawer).textContent = s.groups.length && s.others.length ? `+ ${s.others.length} ${s.others.length === 1 ? 'modelo' : 'modelos'} a cotizar por WhatsApp` : '';
+      $('.cart-total-note', drawer).textContent = totalCount && s.others.length ? `+ ${s.others.length} ${s.others.length === 1 ? 'modelo' : 'modelos'} a cotizar por WhatsApp` : '';
       const blocked = s.short.length > 0;
       send.classList.toggle('is-disabled', blocked);
       send.setAttribute('aria-disabled', String(blocked));
@@ -524,22 +625,39 @@
         : s.short.length === 1 ? `Faltan ${num(s.short[0].g.min - s.short[0].total)} u. para el mínimo` : 'Completá los mínimos del pedido';
       send.href = n && !blocked ? waLink(message()) : '#';
     };
-    const add = (d) => {
+    const add = (d, size) => {
       if (d.cart === false) return;
       const g = groupOf(d.ref);
-      const found = items.find((it) => it.ref === d.ref);
+      const sz = size && size.medida ? String(size.medida) : '';
+      const found = items.find((it) => it.ref === d.ref && (it.size || '') === sz);
       if (found) found.qty += g ? g.start : 1;
-      else items.push({ ref: d.ref, name: d.name, thumb: (d.views[0] || {}).thumb || '', qty: g ? g.start : 1 });
+      else {
+        const it = { ref: d.ref, name: d.name, thumb: (d.views[0] || {}).thumb || '', qty: g ? g.start : 1 };
+        if (sz) { it.sizes = liveSizes(d.ref); setSize(it, sz); if (!it.price) { const pr = parsePrice(size.precio); if (pr) it.price = pr; } }
+        items.push(it);
+      }
       save(); render();
       fab.classList.remove('bump'); void fab.offsetWidth; fab.classList.add('bump');
-      if (!g) return notify(`${d.name} agregado al carrito`);
+      if (!g) return notify(`${d.name}${sz ? ` (${sz})` : ''} agregado al carrito`);
       const t = groupTotal(g);
       notify(t < g.min ? `${d.name} agregado · llevás ${num(t)} de ${num(g.min)} u.` : `${d.name} agregado · ${num(t)} u. en total`);
     };
-    // Completa el total del grupo hasta "q", repartiendo entre sus modelos
+    // Lleva el total del grupo a "q": si falta, lo reparte entre sus modelos; si sobra, baja cada modelo en proporción
     const fill = (g, q) => {
-      const rows = items.filter((it) => groupOf(it.ref) === g), rest = q - groupTotal(g);
-      if (!rows.length || rest <= 0) return;
+      const rows = items.filter((it) => groupOf(it.ref) === g), total = groupTotal(g), rest = q - total;
+      if (!rows.length || rest === 0) return;
+      if (rest < 0) {
+        const chunk = q % g.step === 0 && rows.every((it) => it.qty % g.step === 0) && q >= rows.length * g.step ? g.step : 1;
+        const next = rows.map((it) => Math.max(chunk, Math.floor((it.qty * q) / total / chunk) * chunk));
+        let diff = q - next.reduce((n, v) => n + v, 0);
+        const order = rows.map((it, k) => k).sort((a, b) => rows[b].qty - rows[a].qty);
+        for (let guard = 0; diff !== 0 && guard < 100000; guard++) {
+          if (diff > 0) { next[order[guard % order.length]] += chunk; diff -= chunk; }
+          else { const k = order.find((j) => next[j] - chunk >= chunk); if (k === undefined) break; next[k] -= chunk; diff += chunk; }
+        }
+        rows.forEach((it, k) => { it.qty = next[k]; });
+        return;
+      }
       const chunk = rest % g.step === 0 ? g.step : 1, parts = rest / chunk;
       const per = Math.floor(parts / rows.length), extra = parts % rows.length;
       rows.forEach((it, k) => { it.qty += (per + (k < extra ? 1 : 0)) * chunk; });
@@ -573,6 +691,14 @@
       save(); render();
     });
     list.addEventListener('change', (e) => {
+      const sel = e.target.closest('select[data-size-i]');
+      if (sel) {
+        const i = +sel.dataset.sizeI, it = items[i]; if (!it) return;
+        const dup = items.findIndex((x, k) => k !== i && x.ref === it.ref && (x.size || '') === sel.value);
+        if (dup >= 0) { items[dup].qty += it.qty; items.splice(i, 1); notify('Ya tenías esa medida: sumamos las cantidades'); }
+        else setSize(it, sel.value);
+        save(); render(); return;
+      }
       const inp = e.target.closest('input[data-i]'); if (!inp) return;
       const it = items[+inp.dataset.i]; if (!it) return;
       it.qty = fixQty(inp.value);
@@ -588,7 +714,12 @@
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'btn btn-orange btn-sm card-add';
       b.innerHTML = `${bagIcon}Agregar al carrito`;
-      b.addEventListener('click', () => add(JSON.parse(card.dataset.product)));
+      b.addEventListener('click', () => {
+        const d = JSON.parse(card.dataset.product);
+        const opener = $('[data-open]', card);
+        if (hasSizes(d.ref) && opener) { opener.click(); notify('Elegí la medida y tocá "Agregar al carrito"'); return; }
+        add(d);
+      });
       actions.prepend(b);
     });
     // Botón en el detalle del producto
@@ -597,7 +728,16 @@
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'btn btn-orange lb-add';
       b.innerHTML = `${bagIcon}Agregar al carrito`;
-      b.addEventListener('click', () => { if (lb.currentProduct) add(lb.currentProduct); });
+      b.addEventListener('click', () => {
+        if (!lb.currentProduct) return;
+        if (lb.hasSizes && !lb.currentSize) {
+          notify('Elegí una medida para agregarla al carrito');
+          const sizes = $('.lb-sizes', lb);
+          if (sizes) { sizes.classList.remove('is-needed'); void sizes.offsetWidth; sizes.classList.add('is-needed'); sizes.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+          return;
+        }
+        add(lb.currentProduct, lb.currentSize);
+      });
       la.prepend(b);
     }
     // Si se agrega desde otra pestaña, mantener el contador al día
