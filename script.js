@@ -433,9 +433,25 @@
         help: 'El precio es por el total: podés combinar estos modelos. Venta a partir de 1.000 unidades.' },
       { match: (ref) => ['CB-01', 'CB-03', 'CB-05', 'CB-06', 'CB-07', 'CB-08'].includes(ref), label: 'Cajas de boxer 12,5 × 15 × 4,5 cm', min: 1000, start: 1000, step: 100,
         tiers: [[1000, 190], [10000, 180]],
-        help: 'El precio es por el total: podés combinar estos modelos. Venta a partir de 1.000 unidades.' }
+        help: 'El precio es por el total: podés combinar estos modelos. Venta a partir de 1.000 unidades.' },
+      { match: (ref) => ref === 'CA-01', label: 'Caja de ajuar con tu logo', min: 1000, start: 1000, step: 100,
+        tiers: [[1000, 680]], help: 'Venta a partir de 1.000 unidades.' },
+      { match: (ref) => ref === 'CA-02', label: 'Caja cuadrada con tu logo', min: 1000, start: 1000, step: 100,
+        tiers: [[1000, 460]], help: 'Venta a partir de 1.000 unidades.' },
+      { match: (ref) => ref === 'CA-03', label: 'Caja con manija con tu logo', min: 1000, start: 1000, step: 100,
+        tiers: [[1000, 750]], help: 'Venta a partir de 1.000 unidades.' },
+      { match: (ref) => ref === 'MP-03', label: 'Caja de sahumerios', min: 1000, start: 1000, step: 100,
+        tiers: [[1000, 140]], help: 'Venta a partir de 1.000 unidades.' }
     ];
     const groupOf = (ref) => GROUPS.find((g) => g.match(String(ref))) || null;
+    // Mínimo por modelo y medida (cada medida se cuenta por separado)
+    const ITEM_RULES = {
+      'B-01': { min: 1000, start: 1000, step: 100 },
+      'B-02': { min: 1000, start: 1000, step: 100 }
+    };
+    const ruleOf = (ref) => ITEM_RULES[String(ref)] || null;
+    const stepOf = (ref) => { const g = groupOf(ref), r = ruleOf(ref); return g ? g.step : r ? r.step : 1; };
+    const startOf = (ref) => { const g = groupOf(ref), r = ruleOf(ref); return g ? g.start : r ? r.start : 1; };
     const unitFor = (g, q) => g.tiers.reduce((p, [from, price]) => (q >= from ? price : p), g.tiers[0][1]);
     const nextTier = (g, q) => g.tiers.find(([from]) => from > q);
     const money = (n) => '$' + Math.round(n).toLocaleString('es-AR');
@@ -481,7 +497,9 @@
       const priced = [], others = [];
       items.forEach((it, i) => { if (!groupOf(it.ref)) (it.price ? priced : others).push([it, i]); });
       const pricedSum = priced.reduce((n, [it]) => n + it.price * it.qty, 0);
-      return { groups, priced, others, sum: groups.reduce((n, x) => n + x.sum, 0) + pricedSum, short: groups.filter((x) => !x.ok) };
+      const itemShort = items.filter((it) => !groupOf(it.ref) && ruleOf(it.ref) && it.qty < ruleOf(it.ref).min)
+        .map((it) => ({ g: { min: ruleOf(it.ref).min }, total: it.qty }));
+      return { groups, priced, others, sum: groups.reduce((n, x) => n + x.sum, 0) + pricedSum, short: groups.filter((x) => !x.ok).concat(itemShort) };
     };
     const bagIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>';
 
@@ -560,6 +578,12 @@
               <select id="cart-size-${i}" data-size-i="${i}">${opts.map((o) => { const pr = parsePrice(o.precio); return `<option value="${esc(o.medida)}"${o.medida === it.size ? ' selected' : ''}>${esc(o.medida)}${pr ? ` · ${money(pr)} c/u` : ''}</option>`; }).join('')}</select>
             </div>`;
     };
+    const minNote = (it) => {
+      const r = ruleOf(it.ref); if (!r || groupOf(it.ref)) return '';
+      return it.qty < r.min
+        ? `<span class="cart-min is-short">Te faltan ${num(r.min - it.qty)} u. para el mínimo de ${num(r.min)} por medida</span>`
+        : `<span class="cart-min">Mínimo ${num(r.min)} u. por medida</span>`;
+    };
     const itemRow = (it, i, x) => `
         <li class="cart-item${x || it.price ? ' is-priced' : ''}">
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
@@ -570,8 +594,9 @@
             ${x
               ? `<div class="cart-row">${qtyControl(it, i, x.g.step)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(x.unit * it.qty)}</span></div>`
               : it.price
-                ? `<div class="cart-row">${qtyControl(it, i, 1)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(it.price * it.qty)}</span></div>`
-                : qtyControl(it, i, 1)}
+                ? `<div class="cart-row">${qtyControl(it, i, stepOf(it.ref))}<span class="cart-unit">u.</span><span class="cart-line-total">${money(it.price * it.qty)}</span></div>`
+                : qtyControl(it, i, stepOf(it.ref))}
+            ${minNote(it)}
           </div>
           <button type="button" class="cart-remove" data-act="del" data-i="${i}" aria-label="Quitar ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </li>`;
@@ -630,14 +655,15 @@
       const g = groupOf(d.ref);
       const sz = size && size.medida ? String(size.medida) : '';
       const found = items.find((it) => it.ref === d.ref && (it.size || '') === sz);
-      if (found) found.qty += g ? g.start : 1;
+      if (found) found.qty += startOf(d.ref);
       else {
-        const it = { ref: d.ref, name: d.name, thumb: (d.views[0] || {}).thumb || '', qty: g ? g.start : 1 };
+        const it = { ref: d.ref, name: d.name, thumb: (d.views[0] || {}).thumb || '', qty: startOf(d.ref) };
         if (sz) { it.sizes = liveSizes(d.ref); setSize(it, sz); if (!it.price) { const pr = parsePrice(size.precio); if (pr) it.price = pr; } }
         items.push(it);
       }
       save(); render();
       fab.classList.remove('bump'); void fab.offsetWidth; fab.classList.add('bump');
+      if (!g && ruleOf(d.ref)) { const q = (found || items[items.length - 1]).qty; return notify(`${d.name}${sz ? ` (${sz})` : ''} agregado · ${num(q)} u.`); }
       if (!g) return notify(`${d.name}${sz ? ` (${sz})` : ''} agregado al carrito`);
       const t = groupTotal(g);
       notify(t < g.min ? `${d.name} agregado · llevás ${num(t)} de ${num(g.min)} u.` : `${d.name} agregado · ${num(t)} u. en total`);
@@ -684,7 +710,7 @@
       const b = e.target.closest('button[data-act]'); if (!b) return;
       if (b.dataset.act === 'fill') { fill(GROUPS[+b.dataset.g], +b.dataset.q); save(); render(); return; }
       const i = +b.dataset.i, it = items[i]; if (!it) return;
-      const g = groupOf(it.ref), step = g ? g.step : 1;
+      const step = stepOf(it.ref);
       if (b.dataset.act === 'inc') it.qty += step;
       if (b.dataset.act === 'dec') it.qty = fixQty(it.qty - step);
       if (b.dataset.act === 'del') items.splice(i, 1);
