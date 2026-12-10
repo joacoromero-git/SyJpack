@@ -307,6 +307,30 @@
     const escHtml = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const sizesEl = document.createElement('div'); sizesEl.className = 'lb-sizes'; sizesEl.hidden = true; specsEl.after(sizesEl);
     let sizeIdx = -1, sizeRef = null;
+    // Foto de ejemplo según la medida: busca en la página un modelo cuya medida coincida con la elegida
+    const sizeKey = (t) => String(t || '').toLowerCase().replace(/cm/g, '').replace(/[×*]/g, 'x').replace(/\s+/g, '').replace(/\.$/, '');
+    const specOf = (d, k) => ((d.specs || []).find(([key]) => key === k) || [])[1] || '';
+    const examplesBySize = {};
+    $$('.product-card').forEach((c) => {
+      const d = JSON.parse(c.dataset.product), key = sizeKey(specOf(d, 'Medidas'));
+      if (key && /^\d/.test(key) && d.views && d.views.length) (examplesBySize[key] = examplesBySize[key] || []).push(d);
+    });
+    const exampleFor = (d, medida) => {
+      const list = (examplesBySize[sizeKey(medida)] || []).filter((x) => x.ref !== d.ref);
+      return list.find((x) => specOf(x, 'Material') === specOf(d, 'Material')) || list[0] || null;
+    };
+    const exampleTag = document.createElement('span'); exampleTag.className = 'lb-example'; exampleTag.hidden = true;
+    zoom.after(exampleTag);
+    const showView = (d) => {
+      const sz = sizesFor(d)[sizeIdx], ex = sz ? exampleFor(d, sz.medida) : null;
+      if (ex) {
+        setImg(ex.views[0].src, `${ex.name} — ejemplo en ${sz.medida}`);
+        exampleTag.innerHTML = `Ejemplo de diseño personalizado · <b>${escHtml(ex.name)}</b> · ${escHtml(sz.medida)}`; exampleTag.hidden = false;
+      } else {
+        setImg(d.views[viewIdx].src, `${d.name} — ${d.views[viewIdx].label}`);
+        exampleTag.hidden = true;
+      }
+    };
     // Cada medida puede ser un texto o { medida, precio }. precio: número en pesos por unidad (o texto).
     const sizesFor = (d) => ((window.SYJ_MEDIDAS || {})[d.ref] || [])
       .map((x) => (x && typeof x === 'object' ? { medida: String(x.medida ?? '').trim(), precio: x.precio } : { medida: String(x ?? '').trim(), precio: null }))
@@ -338,7 +362,7 @@
     };
     sizesEl.addEventListener('click', (e) => {
       const b = e.target.closest('.lb-size'); if (!b || !lb.currentProduct) return;
-      sizeIdx = +b.dataset.i === sizeIdx ? -1 : +b.dataset.i; renderSizes(lb.currentProduct);
+      sizeIdx = +b.dataset.i === sizeIdx ? -1 : +b.dataset.i; renderSizes(lb.currentProduct); showView(lb.currentProduct);
     });
     const visible = () => cards.filter((c) => !c.classList.contains('is-hidden'));
     const data = (c) => JSON.parse(c.dataset.product);
@@ -359,10 +383,10 @@
       viewIdx = Math.min(viewIdx, d.views.length - 1);
       refEl.textContent = d.ref; nameEl.textContent = d.name; descEl.textContent = d.desc || '';
       specsEl.innerHTML = d.specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
-      setImg(d.views[viewIdx].src, `${d.name} — ${d.views[viewIdx].label}`);
       thumbs.innerHTML = d.views.length > 1 ? d.views.map((v, i) => `<button type="button" class="${i === viewIdx ? 'is-active' : ''}" data-i="${i}"><img src="${v.thumb}" alt="" loading="lazy">${v.label}</button>`).join('') : '';
       thumbs.style.display = d.views.length > 1 ? '' : 'none';
       renderSizes(d);
+      showView(d);
       counter.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(list.length).padStart(2, '0')}`;
       zoom.classList.remove('is-zoomed');
     };
@@ -427,7 +451,9 @@
     const GROUPS = [
       { match: (ref) => ref.startsWith('CM-'), label: 'Cajas de medias', min: 100, start: 10, step: 10,
         tiers: [[100, 600], [500, 480], [1000, 400]],
-        help: 'El precio es por el total: podés combinar modelos. Tocá una cantidad para completar tu pedido.' },
+        // special = modelos con su propia lista de precios; suman unidades con el resto del grupo
+        special: { refs: ['CM-01', 'CM-02', 'CM-03'], note: 'Laca UV', tiers: [[100, 600], [500, 490], [1000, 420]] },
+        help: 'El precio es por el total: podés combinar modelos. Con laca UV: $600 (100 u.), $490 (500 u.) y $420 c/u (1.000 u.).' },
       { match: (ref) => ['CB-02', 'CB-04'].includes(ref), label: 'Cajas de boxer 12 × 12 × 3,5 cm', min: 1000, start: 1000, step: 100,
         tiers: [[1000, 135], [10000, 130]],
         help: 'El precio es por el total: podés combinar estos modelos. Venta a partir de 1.000 unidades.' },
@@ -452,6 +478,8 @@
     const ruleOf = (ref) => ITEM_RULES[String(ref)] || null;
     const stepOf = (ref) => { const g = groupOf(ref), r = ruleOf(ref); return g ? g.step : r ? r.step : 1; };
     const startOf = (ref) => { const g = groupOf(ref), r = ruleOf(ref); return g ? g.start : r ? r.start : 1; };
+    const specialOf = (g, ref) => (g && g.special && g.special.refs.includes(String(ref)) ? g.special : null);
+    const unitOf = (x, it) => { const sp = specialOf(x.g, it.ref); return sp ? unitFor(sp, x.total) : x.unit; };
     const unitFor = (g, q) => g.tiers.reduce((p, [from, price]) => (q >= from ? price : p), g.tiers[0][1]);
     const nextTier = (g, q) => g.tiers.find(([from]) => from > q);
     const money = (n) => '$' + Math.round(n).toLocaleString('es-AR');
@@ -492,7 +520,9 @@
       const groups = GROUPS.map((g) => {
         const rows = []; items.forEach((it, i) => { if (groupOf(it.ref) === g) rows.push([it, i]); });
         const total = rows.reduce((n, [it]) => n + it.qty, 0), unit = unitFor(g, total);
-        return { g, rows, total, unit, sum: unit * total, ok: total >= g.min };
+        const sum = rows.reduce((n, [it]) => n + unitOf({ g, unit, total }, it) * it.qty, 0);
+        const tiered = rows.some(([it]) => !specialOf(g, it.ref)), special = rows.some(([it]) => specialOf(g, it.ref));
+        return { g, rows, total, unit, sum, tiered, special, ok: total >= g.min };
       }).filter((x) => x.rows.length);
       const priced = [], others = [];
       items.forEach((it, i) => { if (!groupOf(it.ref)) (it.price ? priced : others).push([it, i]); });
@@ -547,8 +577,10 @@
       const s = summary();
       let msg = 'Hola SyJ Pack, quiero hacer este pedido:';
       s.groups.forEach((x) => {
-        msg += `\n\n${x.g.label} (${num(x.total)} u. a ${money(x.unit)} c/u):\n`;
-        msg += x.rows.map(([it]) => `• ${num(it.qty)} × ${it.name} (${it.ref}) — ${money(x.unit * it.qty)}`).join('\n');
+        const one = new Set(x.rows.map(([it]) => unitOf(x, it))).size === 1;
+        const u0 = unitOf(x, x.rows[0][0]);
+        msg += `\n\n${x.g.label} (${num(x.total)} u.${one ? ` a ${money(u0)} c/u` : ''}):\n`;
+        msg += x.rows.map(([it]) => `• ${num(it.qty)} × ${it.name} (${it.ref}) — ${money(unitOf(x, it) * it.qty)}${one ? '' : ` (${money(unitOf(x, it))} c/u${specialOf(x.g, it.ref) ? ', ' + specialOf(x.g, it.ref).note : ''})`}`).join('\n');
         if (s.groups.length > 1) msg += `\nSubtotal: ${money(x.sum)}`;
       });
       if (s.priced.length) {
@@ -592,7 +624,7 @@
             <strong>${esc(it.name)}</strong>
             ${it.size ? sizePick(it, i) : ''}
             ${x
-              ? `<div class="cart-row">${qtyControl(it, i, x.g.step)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(x.unit * it.qty)}</span></div>`
+              ? `<div class="cart-row">${qtyControl(it, i, x.g.step)}<span class="cart-unit">u.</span><span class="cart-line-total">${money(unitOf(x, it) * it.qty)}</span></div>${specialOf(x.g, it.ref) ? `<span class="cart-min">${esc(specialOf(x.g, it.ref).note)} · ${money(unitOf(x, it))} c/u</span>` : ''}`
               : it.price
                 ? `<div class="cart-row">${qtyControl(it, i, stepOf(it.ref))}<span class="cart-unit">u.</span><span class="cart-line-total">${money(it.price * it.qty)}</span></div>`
                 : qtyControl(it, i, stepOf(it.ref))}
@@ -601,7 +633,8 @@
           <button type="button" class="cart-remove" data-act="del" data-i="${i}" aria-label="Quitar ${esc(it.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </li>`;
     const groupHead = (x, gi) => {
-      const { g, total, unit, ok } = x, nx = nextTier(g, total);
+      const { g, total, unit, ok, tiered, special } = x, nx = nextTier(g, total);
+      const spPrice = (q) => (g.special ? unitFor(g.special, q) : null);
       const goal = nx ? nx[0] : g.tiers[g.tiers.length - 1][0];
       const pct = Math.min(100, (total / goal) * 100);
       const last = g.tiers.length - 1;
@@ -610,14 +643,14 @@
         const reached = total >= from;
         const label = `${num(from)}${k === last ? '+' : ''} u.`;
         const exact = total === from;
-        return `<button type="button" class="cart-tier${from === activeFrom ? ' is-active' : ''}${reached ? ' is-reached' : ''}" data-act="fill" data-g="${gi}" data-q="${from}" ${exact ? 'disabled' : ''} aria-label="${exact ? `${label}: ${money(price)} por unidad` : `${total < from ? 'Completar' : 'Bajar'} a ${num(from)} unidades: ${money(price)} por unidad`}"><b>${label}</b><span>${money(price)} c/u</span></button>`;
+        return `<button type="button" class="cart-tier${from === activeFrom ? ' is-active' : ''}${reached ? ' is-reached' : ''}" data-act="fill" data-g="${gi}" data-q="${from}" ${exact ? 'disabled' : ''} aria-label="${exact ? `${label}: ${money(price)} por unidad` : `${total < from ? 'Completar' : 'Bajar'} a ${num(from)} unidades: ${money(price)} por unidad`}"><b>${label}</b>${tiered ? `<span>${money(price)} c/u</span>` : ''}${special ? `<span>${tiered ? g.special.note + ' ' : ''}${money(spPrice(from))}${tiered ? '' : ' c/u'}</span>` : ''}</button>`;
       }).join('');
       const hint = !ok
         ? `Te faltan ${num(g.min - total)} u. para el mínimo de ${num(g.min)}`
-        : nx ? `Sumá ${num(nx[0] - total)} u. más y pagás ${money(nx[1])} c/u` : (g.tiers.length > 1 ? 'Ya tenés el mejor precio' : 'Mínimo alcanzado');
+        : nx ? `Sumá ${num(nx[0] - total)} u. más y pagás ${[tiered ? money(nx[1]) : '', special ? `${money(spPrice(nx[0]))}${tiered ? ' con ' + g.special.note.replace(/^L/, 'l') : ''}` : ''].filter(Boolean).join(' / ')} c/u` : (g.tiers.length > 1 ? 'Ya tenés el mejor precio' : 'Mínimo alcanzado');
       return `
         <li class="cart-group${ok ? '' : ' is-short'}">
-          <div class="cart-group-top"><strong>${g.label}</strong><span>${num(total)} u.${ok ? ` · ${money(unit)} c/u` : ''}</span></div>
+          <div class="cart-group-top"><strong>${g.label}</strong><span>${num(total)} u.${ok ? ` · ${[tiered ? money(unit) : '', special ? `${money(spPrice(total))}${tiered ? ' UV' : ''}` : ''].filter(Boolean).join(' / ')} c/u` : ''}</span></div>
           <div class="cart-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
           <span class="cart-hint">${hint}</span>
           <div class="cart-tiers" role="group" aria-label="Precio según el total" style="grid-template-columns:repeat(${Math.max(g.tiers.length, 2)},1fr)">${chips}</div>

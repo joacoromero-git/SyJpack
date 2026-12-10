@@ -686,6 +686,9 @@ textarea.field { resize: vertical; min-height: 84px; }
 .lb-zoom img.is-fading { opacity: 0; }
 .lb-hint { position: absolute; left: 50%; bottom: 1.1rem; transform: translateX(-50%); font-size: .78rem; color: var(--ink-soft); background: rgba(255,255,255,.9); padding: .35rem .8rem; border-radius: 999px; pointer-events: none; display: inline-flex; gap: .4rem; align-items: center; }
 .lb-hint svg { width: 14px; height: 14px; }
+.lb-example { position: absolute; left: 1rem; top: 1rem; z-index: 2; font-size: .8rem; color: var(--ink-2); background: rgba(255,255,255,.94); border: 1px solid var(--line); padding: .4rem .8rem; border-radius: 999px; box-shadow: var(--shadow-1); pointer-events: none; }
+.lb-example[hidden] { display: none; }
+.lb-example b { font-weight: 600; color: var(--ink); }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3; }
 .lb-nav.prev { left: 1rem; } .lb-nav.next { right: 1rem; }
 .lb-info { position: relative; padding: clamp(1.5rem, 4vw, 3.5rem); display: flex; flex-direction: column; overflow-y: auto; }
